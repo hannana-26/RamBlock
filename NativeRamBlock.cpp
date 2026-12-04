@@ -223,7 +223,15 @@ public:
       const char *why = "";
       native_data_persist_pages = pages;
       native_data_persist_gpt = native_ufs_store_gpt_check();
-      if (!native_ufs_store_open(persist::windowBlocks(pages), &first, &why)) {
+      if (isBig && mode != 2) {
+        // A big seed keeps its pages in `big`, so sparse.pages stays empty: a read-only (mode 1) window has no
+        // array to load restored pages into and the Loader below would dereference it (the board rule "a
+        // read-only window is a proof that an isBig disk must not use one", enforced here instead of by
+        // configuration discipline). Refuse before any window is opened or allocated; the disk stays volatile
+        // from the seed. Probe signature on the diagnostics line: state 4, header 9, present 0, GPT recorded.
+        native_data_persist_state = 4;
+        IOLog("NativeRamBlock: big seed refuses persist mode %u; read-only windows need a small disk (use sheng-data-persist=2)\n", mode);
+      } else if (!native_ufs_store_open(persist::windowBlocks(pages), &first, &why)) {
         native_data_persist_state = 4;
         IOLog("NativeRamBlock: persistent store refused: %s\n", why);
       } else {
@@ -256,7 +264,7 @@ public:
           struct Loader {
             NativeRamBlock *self;
             bool operator()(uint64_t i, const uint8_t *page) {
-              if (i >= self->sparse.bytes / 4096) return false;
+              if (!self->sparse.pages || i >= self->sparse.bytes / 4096) return false;
               if (!self->sparse.pages[i]) {
                 uint8_t *fresh = static_cast<uint8_t *>(IOMallocZero(4096));
                 if (!fresh) return false;
