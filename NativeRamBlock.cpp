@@ -675,11 +675,13 @@ static int selectVolumeSeed(const char *uuid, dev_t *device, char *path, size_t 
     for (IOService *provider = media; provider && depth++ < 64; provider = provider->getProvider()) {
       NativeRamBlock *ram = OSDynamicCast(NativeRamBlock, provider);
       if (!ram) continue;
+      OSSafeRetain(ram);
       ram->attachStore();
-      if (!ram->seedInfo(&base,&bytes,hash)) continue;
+      if (!ram->seedInfo(&base,&bytes,hash)) { OSSafeRelease(ram); continue; }
       candidate = static_cast<dev_t>(makedev(mjr->unsigned32BitValue(), mnr->unsigned32BitValue()));
       snprintf(candidatePath, sizeof(candidatePath), "/dev/%s", name->getCStringNoCopy());
       selected = true;
+      OSSafeRelease(ram);
       break;
     }
   }
